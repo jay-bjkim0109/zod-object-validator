@@ -1,8 +1,21 @@
-import { describe, it, expect } from 'vitest';
-import { validate, ValidatorSchema, ZodObjectValidationError, z, coerceInt, coerceNumber, coerceBool, string, numericString, enumType, array } from './index';
+import { describe, it, expect } from "vitest";
+import {
+  validateObject,
+  validateObjectSafe,
+  ValidatorSchema,
+  ZodError,
+  z,
+  coerceInt,
+  coerceNumber,
+  coerceBool,
+  string,
+  numericString,
+  enumType,
+  array,
+} from "./index";
 
-describe('validate', () => {
-  it('validates required fields', () => {
+describe("validateObject", () => {
+  it("validateObjects required fields", () => {
     interface User {
       name: string;
       email: string;
@@ -13,11 +26,11 @@ describe('validate', () => {
       email: z.string().email(),
     };
 
-    const result = validate<User>({ name: 'John', email: 'john@test.com' }, schema);
-    expect(result).toEqual({ name: 'John', email: 'john@test.com' });
+    const result = validateObject<User>({ name: "John", email: "john@test.com" }, schema);
+    expect(result).toEqual({ name: "John", email: "john@test.com" });
   });
 
-  it('validates optional fields', () => {
+  it("validateObjects optional fields", () => {
     interface User {
       name: string;
       age?: number;
@@ -28,11 +41,11 @@ describe('validate', () => {
       age: z.number().optional(),
     };
 
-    const result = validate<User>({ name: 'John' }, schema);
-    expect(result).toEqual({ name: 'John' });
+    const result = validateObject<User>({ name: "John" }, schema);
+    expect(result).toEqual({ name: "John" });
   });
 
-  it('throws ZodObjectValidationError on invalid data', () => {
+  it("throws ZodError on invalid data", () => {
     interface User {
       name: string;
       email: string;
@@ -43,29 +56,29 @@ describe('validate', () => {
       email: z.string().email(),
     };
 
-    expect(() => validate<User>({ name: '', email: 'invalid' }, schema)).toThrow(ZodObjectValidationError);
+    expect(() => validateObject<User>({ name: "", email: "invalid" }, schema)).toThrow(ZodError);
   });
 
-  it('provides error details', () => {
+  it("provides error details", () => {
     interface User {
       name: string;
     }
 
     const schema: ValidatorSchema<User> = {
-      name: z.string().min(1, 'Name required'),
+      name: z.string().min(1, "Name required"),
     };
 
     try {
-      validate<User>({ name: '' }, schema);
+      validateObject<User>({ name: "" }, schema);
     } catch (error) {
-      expect(error).toBeInstanceOf(ZodObjectValidationError);
-      const err = error as ZodObjectValidationError;
-      expect(err.fields).toContain('name');
-      expect(err.hints[0]).toContain('Name required');
+      expect(error).toBeInstanceOf(ZodError);
+      const err = error as ZodError;
+      expect(err.errors[0].path).toContain("name");
+      expect(err.errors[0].message).toBe("Name required");
     }
   });
 
-  it('removes undefined values from result', () => {
+  it("removes undefined values from result", () => {
     interface User {
       name: string;
       age?: number;
@@ -76,12 +89,12 @@ describe('validate', () => {
       age: z.number().optional(),
     };
 
-    const result = validate<User>({ name: 'John', age: undefined }, schema);
-    expect(result).toEqual({ name: 'John' });
-    expect('age' in result).toBe(false);
+    const result = validateObject<User>({ name: "John", age: undefined }, schema);
+    expect(result).toEqual({ name: "John" });
+    expect("age" in result).toBe(false);
   });
 
-  it('handles null data as empty object', () => {
+  it("handles null data as empty object", () => {
     interface User {
       name?: string;
     }
@@ -90,13 +103,76 @@ describe('validate', () => {
       name: z.string().optional(),
     };
 
-    const result = validate<User>(null as any, schema);
+    const result = validateObject<User>(null as any, schema);
     expect(result).toEqual({});
+  });
+
+  it("strips additional fields by default", () => {
+    interface User {
+      name: string;
+    }
+
+    const schema: ValidatorSchema<User> = {
+      name: z.string(),
+    };
+
+    const result = validateObject<User>({ name: "John", extra: "field" } as any, schema);
+    expect(result).toEqual({ name: "John" });
+    expect("extra" in result).toBe(false);
+  });
+
+  it("passes additional fields when allowPassthrough is true", () => {
+    interface User {
+      name: string;
+    }
+
+    const schema: ValidatorSchema<User> = {
+      name: z.string(),
+    };
+
+    const result = validateObject<User>({ name: "John", extra: "field" } as any, schema, { allowPassthrough: true });
+    expect(result).toEqual({ name: "John", extra: "field" });
+    expect((result as any).extra).toBe("field");
   });
 });
 
-describe('coerceInt', () => {
-  it('coerces string to integer', () => {
+describe("validateObjectSafe", () => {
+  it("returns success with data on valid input", () => {
+    interface User {
+      name: string;
+    }
+
+    const schema: ValidatorSchema<User> = {
+      name: z.string(),
+    };
+
+    const result = validateObjectSafe<User>({ name: "John" }, schema);
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data).toEqual({ name: "John" });
+    }
+  });
+
+  it("returns failure with error on invalid input", () => {
+    interface User {
+      name: string;
+    }
+
+    const schema: ValidatorSchema<User> = {
+      name: z.string().min(1),
+    };
+
+    const result = validateObjectSafe<User>({ name: "" }, schema);
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(result.error).toBeInstanceOf(ZodError);
+      expect(result.error.errors[0].path).toContain("name");
+    }
+  });
+});
+
+describe("coerceInt", () => {
+  it("coerces string to integer", () => {
     interface Query {
       page: number;
     }
@@ -105,11 +181,11 @@ describe('coerceInt', () => {
       page: coerceInt(),
     };
 
-    const result = validate<Query>({ page: '5' as any }, schema);
+    const result = validateObject<Query>({ page: "5" as any }, schema);
     expect(result.page).toBe(5);
   });
 
-  it('applies min/max constraints', () => {
+  it("applies min/max constraints", () => {
     interface Query {
       page: number;
     }
@@ -118,11 +194,11 @@ describe('coerceInt', () => {
       page: coerceInt({ min: 1, max: 100 }),
     };
 
-    expect(() => validate<Query>({ page: '0' as any }, schema)).toThrow();
-    expect(() => validate<Query>({ page: '101' as any }, schema)).toThrow();
+    expect(() => validateObject<Query>({ page: "0" as any }, schema)).toThrow();
+    expect(() => validateObject<Query>({ page: "101" as any }, schema)).toThrow();
   });
 
-  it('handles optional with default', () => {
+  it("handles optional with default", () => {
     interface Query {
       page?: number;
     }
@@ -131,13 +207,13 @@ describe('coerceInt', () => {
       page: coerceInt({ optional: true, default: 1 }),
     };
 
-    const result = validate<Query>({}, schema);
+    const result = validateObject<Query>({}, schema);
     expect(result.page).toBe(1);
   });
 });
 
-describe('coerceNumber', () => {
-  it('coerces string to float', () => {
+describe("coerceNumber", () => {
+  it("coerces string to float", () => {
     interface Price {
       amount: number;
     }
@@ -146,12 +222,12 @@ describe('coerceNumber', () => {
       amount: coerceNumber(),
     };
 
-    const result = validate<Price>({ amount: '19.99' as any }, schema);
+    const result = validateObject<Price>({ amount: "19.99" as any }, schema);
     expect(result.amount).toBe(19.99);
   });
 });
 
-describe('coerceBool', () => {
+describe("coerceBool", () => {
   it('coerces string "true" to boolean', () => {
     interface Filter {
       isActive: boolean;
@@ -161,7 +237,7 @@ describe('coerceBool', () => {
       isActive: coerceBool(),
     };
 
-    const result = validate<Filter>({ isActive: 'true' as any }, schema);
+    const result = validateObject<Filter>({ isActive: "true" as any }, schema);
     expect(result.isActive).toBe(true);
   });
 
@@ -174,11 +250,11 @@ describe('coerceBool', () => {
       isActive: coerceBool(),
     };
 
-    const result = validate<Filter>({ isActive: 'false' as any }, schema);
+    const result = validateObject<Filter>({ isActive: "false" as any }, schema);
     expect(result.isActive).toBe(false);
   });
 
-  it('handles optional with default', () => {
+  it("handles optional with default", () => {
     interface Filter {
       isActive?: boolean;
     }
@@ -187,13 +263,13 @@ describe('coerceBool', () => {
       isActive: coerceBool({ optional: true, default: true }),
     };
 
-    const result = validate<Filter>({}, schema);
+    const result = validateObject<Filter>({}, schema);
     expect(result.isActive).toBe(true);
   });
 });
 
-describe('string', () => {
-  it('validates and trims string', () => {
+describe("string", () => {
+  it("validateObjects and trims string", () => {
     interface Input {
       name: string;
     }
@@ -202,11 +278,11 @@ describe('string', () => {
       name: string({ trim: true }),
     };
 
-    const result = validate<Input>({ name: '  John  ' }, schema);
-    expect(result.name).toBe('John');
+    const result = validateObject<Input>({ name: "  John  " }, schema);
+    expect(result.name).toBe("John");
   });
 
-  it('applies min/max length', () => {
+  it("applies min/max length", () => {
     interface Input {
       name: string;
     }
@@ -215,12 +291,12 @@ describe('string', () => {
       name: string({ min: 2, max: 10 }),
     };
 
-    expect(() => validate<Input>({ name: 'a' }, schema)).toThrow();
+    expect(() => validateObject<Input>({ name: "a" }, schema)).toThrow();
   });
 });
 
-describe('numericString', () => {
-  it('validates numeric strings', () => {
+describe("numericString", () => {
+  it("validateObjects numeric strings", () => {
     interface Input {
       code: string;
     }
@@ -229,11 +305,11 @@ describe('numericString', () => {
       code: numericString(),
     };
 
-    const result = validate<Input>({ code: '12345' }, schema);
-    expect(result.code).toBe('12345');
+    const result = validateObject<Input>({ code: "12345" }, schema);
+    expect(result.code).toBe("12345");
   });
 
-  it('rejects non-numeric strings', () => {
+  it("rejects non-numeric strings", () => {
     interface Input {
       code: string;
     }
@@ -242,52 +318,52 @@ describe('numericString', () => {
       code: numericString(),
     };
 
-    expect(() => validate<Input>({ code: '123abc' }, schema)).toThrow();
+    expect(() => validateObject<Input>({ code: "123abc" }, schema)).toThrow();
   });
 });
 
-describe('enumType', () => {
-  it('validates enum values', () => {
+describe("enumType", () => {
+  it("validateObjects enum values", () => {
     interface Query {
-      order: 'ASC' | 'DESC';
+      order: "ASC" | "DESC";
     }
 
     const schema: ValidatorSchema<Query> = {
-      order: enumType(['ASC', 'DESC'] as const),
+      order: enumType(["ASC", "DESC"] as const),
     };
 
-    const result = validate<Query>({ order: 'ASC' }, schema);
-    expect(result.order).toBe('ASC');
+    const result = validateObject<Query>({ order: "ASC" }, schema);
+    expect(result.order).toBe("ASC");
   });
 
-  it('rejects invalid enum values', () => {
+  it("rejects invalid enum values", () => {
     interface Query {
-      order: 'ASC' | 'DESC';
+      order: "ASC" | "DESC";
     }
 
     const schema: ValidatorSchema<Query> = {
-      order: enumType(['ASC', 'DESC'] as const),
+      order: enumType(["ASC", "DESC"] as const),
     };
 
-    expect(() => validate<Query>({ order: 'INVALID' as any }, schema)).toThrow();
+    expect(() => validateObject<Query>({ order: "INVALID" as any }, schema)).toThrow();
   });
 
-  it('applies default value', () => {
+  it("applies default value", () => {
     interface Query {
-      order?: 'ASC' | 'DESC';
+      order?: "ASC" | "DESC";
     }
 
     const schema: ValidatorSchema<Query> = {
-      order: enumType(['ASC', 'DESC'] as const, { optional: true, default: 'DESC' }),
+      order: enumType(["ASC", "DESC"] as const, { optional: true, default: "DESC" }),
     };
 
-    const result = validate<Query>({}, schema);
-    expect(result.order).toBe('DESC');
+    const result = validateObject<Query>({}, schema);
+    expect(result.order).toBe("DESC");
   });
 });
 
-describe('array', () => {
-  it('validates arrays', () => {
+describe("array", () => {
+  it("validateObjects arrays", () => {
     interface Input {
       ids: number[];
     }
@@ -296,11 +372,11 @@ describe('array', () => {
       ids: array(z.number()),
     };
 
-    const result = validate<Input>({ ids: [1, 2, 3] }, schema);
+    const result = validateObject<Input>({ ids: [1, 2, 3] }, schema);
     expect(result.ids).toEqual([1, 2, 3]);
   });
 
-  it('applies min/max length', () => {
+  it("applies min/max length", () => {
     interface Input {
       ids: number[];
     }
@@ -309,7 +385,7 @@ describe('array', () => {
       ids: array(z.number(), { min: 1, max: 3 }),
     };
 
-    expect(() => validate<Input>({ ids: [] }, schema)).toThrow();
-    expect(() => validate<Input>({ ids: [1, 2, 3, 4] }, schema)).toThrow();
+    expect(() => validateObject<Input>({ ids: [] }, schema)).toThrow();
+    expect(() => validateObject<Input>({ ids: [1, 2, 3, 4] }, schema)).toThrow();
   });
 });

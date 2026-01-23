@@ -1,7 +1,7 @@
-import { z, ZodError, ZodType, ZodOptional, ZodDefault, ZodEffects, ZodTypeAny } from 'zod';
+import { z, ZodError, ZodType, ZodOptional, ZodDefault, ZodEffects, ZodTypeAny } from "zod";
 
-// Re-export zod for direct usage
-export { z };
+// Re-export zod and ZodError for direct usage
+export { z, ZodError };
 
 /**
  * Type-safe validator schema that enforces all keys of T must be defined.
@@ -15,41 +15,53 @@ export type ValidatorSchema<T> = Required<{
 }>;
 
 /**
- * Custom error class for validation errors
+ * Options for validateObject and validateObjectSafe
  */
-export class ZodObjectValidationError extends Error {
-  public readonly errors: ZodError['errors'];
-  public readonly fields: string[];
-  public readonly hints: string[];
-
-  constructor(zodError: ZodError) {
-    const hints = zodError.errors.map((e) => `${e.path.join('.')}: ${e.message}`);
-    super(hints.join(', '));
-
-    this.name = 'ZodObjectValidationError';
-    this.errors = zodError.errors;
-    this.fields = zodError.errors.flatMap((e) => e.path.map(String));
-    this.hints = hints;
-  }
+export interface ValidateObjectOptions {
+  /** If true, allows fields not in schema to pass through */
+  allowPassthrough?: boolean;
 }
 
 /**
  * Validates data against a type-safe schema.
  * Removes undefined values from the result.
+ *
+ * @param data - The data to validate
+ * @param schema - The validation schema
+ * @param option - Validation options
  */
-export function validate<T>(data: T, schema: ValidatorSchema<T>): T {
+export function validateObject<T>(data: T, schema: ValidatorSchema<T>, option?: ValidateObjectOptions): T {
   const input = data ?? ({} as T);
+  const { allowPassthrough = false } = option ?? {};
 
+  const baseSchema = z.object(schema as Record<string, ZodTypeAny>);
+  const zodSchema = allowPassthrough ? baseSchema.passthrough() : baseSchema;
+
+  const result = zodSchema.transform((obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined))).parse(input);
+
+  return result as T;
+}
+
+/**
+ * Result type for validateObjectSafe
+ */
+export type ValidateObjectResult<T> = { success: true; data: T } | { success: false; error: ZodError };
+
+/**
+ * Validates data against a type-safe schema without throwing.
+ * Returns a result object with success status.
+ *
+ * @param data - The data to validate
+ * @param schema - The validation schema
+ * @param option - Validation options
+ */
+export function validateObjectSafe<T>(data: T, schema: ValidatorSchema<T>, option?: ValidateObjectOptions): ValidateObjectResult<T> {
   try {
-    const result = z
-      .object(schema as Record<string, ZodTypeAny>)
-      .transform((obj) => Object.fromEntries(Object.entries(obj).filter(([, v]) => v !== undefined)))
-      .parse(input);
-
-    return result as T;
+    const result = validateObject(data, schema, option);
+    return { success: true, data: result };
   } catch (error) {
     if (error instanceof ZodError) {
-      throw new ZodObjectValidationError(error);
+      return { success: false, error };
     }
     throw error;
   }
@@ -122,20 +134,18 @@ export function coerceBool(config?: BoolConfig & { optional?: false }): z.ZodBoo
 export function coerceBool(config: BoolConfig = {}): z.ZodBoolean | ZodOptional<z.ZodBoolean> | ZodDefault<z.ZodBoolean> {
   const { optional = false, default: defaultValue } = config;
 
-  const stringToBool = z
-    .string()
-    .transform((val) => {
-      const trimmed = val.trim().toLowerCase();
-      if (trimmed === '' && optional) return undefined;
-      if (trimmed === 'true' || trimmed === '1') return true;
-      if (trimmed === 'false' || trimmed === '0') return false;
-      return val; // Let union fail for invalid values
-    });
+  const stringToBool = z.string().transform((val) => {
+    const trimmed = val.trim().toLowerCase();
+    if (trimmed === "" && optional) return undefined;
+    if (trimmed === "true" || trimmed === "1") return true;
+    if (trimmed === "false" || trimmed === "0") return false;
+    return val; // Let union fail for invalid values
+  });
 
   const schema = z.union([z.boolean(), stringToBool]).transform((val) => {
-    if (typeof val === 'boolean') return val;
+    if (typeof val === "boolean") return val;
     if (val === undefined) return undefined;
-    throw new Error('Invalid boolean value');
+    throw new Error("Invalid boolean value");
   }) as unknown as z.ZodBoolean;
 
   if (defaultValue !== undefined) {
@@ -183,7 +193,7 @@ export function numericString(config: { optional: true }): ZodOptional<z.ZodStri
 export function numericString(config?: { optional?: false }): z.ZodString;
 export function numericString(config: { optional?: boolean } = {}): z.ZodString | ZodOptional<z.ZodString> {
   const { optional = false } = config;
-  const schema = z.string().regex(/^\d+$/, 'Must be a numeric string');
+  const schema = z.string().regex(/^\d+$/, "Must be a numeric string");
   return optional ? schema.optional() : schema;
 }
 
@@ -205,10 +215,7 @@ export function enumType<T extends readonly [string, ...string[]]>(
   values: T,
   config?: EnumConfig<T[number]> & { optional?: false }
 ): z.ZodEnum<T & [string, ...string[]]>;
-export function enumType<T extends readonly [string, ...string[]]>(
-  values: T,
-  config: EnumConfig<T[number]> = {}
-) {
+export function enumType<T extends readonly [string, ...string[]]>(values: T, config: EnumConfig<T[number]> = {}) {
   const { optional = false, default: defaultValue } = config;
 
   const schema = z.enum(values as T & [string, ...string[]]);
@@ -233,10 +240,7 @@ export function array<T extends ZodTypeAny>(
   itemSchema: T,
   config: { optional: true; min?: number; max?: number }
 ): ZodOptional<z.ZodArray<T>>;
-export function array<T extends ZodTypeAny>(
-  itemSchema: T,
-  config?: { optional?: false; min?: number; max?: number }
-): z.ZodArray<T>;
+export function array<T extends ZodTypeAny>(itemSchema: T, config?: { optional?: false; min?: number; max?: number }): z.ZodArray<T>;
 export function array<T extends ZodTypeAny>(
   itemSchema: T,
   config: { optional?: boolean; min?: number; max?: number } = {}

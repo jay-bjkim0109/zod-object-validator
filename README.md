@@ -8,6 +8,30 @@ Type-safe object validation with Zod. Enforces your validator schema to match yo
 npm install zod-object-validator zod
 ```
 
+## Quick Start
+
+```typescript
+import { validateObject, ValidatorSchema, coerceInt, enumType, z } from 'zod-object-validator';
+
+// 1. Define your interface
+interface UserQuery {
+  id: number;
+  name?: string;
+  role?: 'admin' | 'user';
+}
+
+// 2. Create a type-safe schema (TypeScript ensures all keys are defined)
+const schema: ValidatorSchema<UserQuery> = {
+  id: coerceInt({ min: 1 }),                                    // "5" -> 5
+  name: z.string().optional(),                                  // optional string
+  role: enumType(['admin', 'user'] as const, { optional: true }) // optional enum
+};
+
+// 3. Validate
+const result = validateObject<UserQuery>({ id: '5', name: 'John' }, schema);
+// result: { id: 5, name: 'John' }
+```
+
 ## The Problem
 
 With plain Zod, there's no compile-time check that your schema matches your TypeScript interface:
@@ -30,7 +54,7 @@ const schema = z.object({
 `ValidatorSchema<T>` enforces that every key in your interface has a corresponding validator:
 
 ```typescript
-import { validate, ValidatorSchema, z } from 'zod-object-validator';
+import { validateObject, ValidatorSchema, z } from 'zod-object-validator';
 
 interface User {
   name: string;
@@ -50,19 +74,48 @@ const schema: ValidatorSchema<User> = {
   age: z.number().optional(),
 };
 
-const user = validate<User>({ name: 'John', email: 'john@example.com' }, schema);
+const user = validateObject<User>({ name: 'John', email: 'john@example.com' }, schema);
 ```
 
 ## API Reference
 
 ### Core
 
-#### `validate<T>(data, schema): T`
+#### `validateObject<T>(data, schema, options?): T`
 
-Validates data against a schema. Throws `ZodObjectValidationError` on failure.
+Validates data against a schema. Throws `ZodError` on failure.
 
 ```typescript
-const result = validate<User>(data, schema);
+const result = validateObject<User>(data, schema);
+```
+
+Options:
+| Option | Type | Description |
+|--------|------|-------------|
+| `allowPassthrough` | boolean | If true, allows fields not in schema to pass through |
+
+```typescript
+// By default, extra fields are stripped
+validateObject<User>({ name: 'John', extra: 'field' }, schema);
+// { name: 'John' }
+
+// With allowPassthrough, extra fields are kept
+validateObject<User>({ name: 'John', extra: 'field' }, schema, { allowPassthrough: true });
+// { name: 'John', extra: 'field' }
+```
+
+#### `validateObjectSafe<T>(data, schema, options?): ValidateObjectResult<T>`
+
+Same as `validateObject` but returns a result object instead of throwing.
+
+```typescript
+const result = validateObjectSafe<User>(data, schema);
+
+if (result.success) {
+  console.log(result.data); // User
+} else {
+  console.log(result.error); // ZodError
+}
 ```
 
 #### `ValidatorSchema<T>`
@@ -71,19 +124,19 @@ Type that enforces validators match your interface:
 - Required fields: `ZodType<T[K]>`
 - Optional fields: `ZodOptional`, `ZodDefault`, or `ZodEffects`
 
-#### `ZodObjectValidationError`
+#### `ZodError`
 
-Custom error class with helpful properties:
+Re-exported from Zod for error handling:
 
 ```typescript
+import { ZodError } from 'zod-object-validator';
+
 try {
-  validate<User>(invalidData, schema);
+  validateObject<User>(invalidData, schema);
 } catch (error) {
-  if (error instanceof ZodObjectValidationError) {
-    console.log(error.fields);  // ['email', 'name']
-    console.log(error.hints);   // ['email: Invalid email', 'name: Required']
-    console.log(error.message); // 'email: Invalid email, name: Required'
-    console.log(error.errors);  // Raw Zod errors array
+  if (error instanceof ZodError) {
+    console.log(error.errors);  // Zod error array with path, message, etc.
+    console.log(error.message); // Formatted error message
   }
 }
 ```
@@ -122,7 +175,7 @@ const schema: ValidatorSchema<Query> = {
   limit: coerceInt({ optional: true, default: 20, min: 1, max: 100 }),
 };
 
-validate<Query>({ page: '5', limit: '50' } as any, schema);
+validateObject<Query>({ page: '5', limit: '50' } as any, schema);
 // { page: 5, limit: 50 }
 ```
 
@@ -152,7 +205,7 @@ const schema: ValidatorSchema<Filter> = {
   isActive: coerceBool({ optional: true, default: true }),
 };
 
-validate<Filter>({ isActive: 'false' } as any, schema);
+validateObject<Filter>({ isActive: 'false' } as any, schema);
 // { isActive: false }
 ```
 
@@ -242,7 +295,7 @@ const schema: ValidatorSchema<Input> = {
 ### API Query Parameters
 
 ```typescript
-import { validate, ValidatorSchema, coerceInt, coerceBool, enumType, string } from 'zod-object-validator';
+import { validateObject, ValidatorSchema, coerceInt, coerceBool, enumType, string } from 'zod-object-validator';
 
 interface SearchQuery {
   keyword?: string;
@@ -263,13 +316,13 @@ const schema: ValidatorSchema<SearchQuery> = {
 };
 
 // In your Express/Fastify/etc handler:
-const query = validate<SearchQuery>(req.query as any, schema);
+const query = validateObject<SearchQuery>(req.query as any, schema);
 ```
 
 ### Request Body Validation
 
 ```typescript
-import { validate, ValidatorSchema, z } from 'zod-object-validator';
+import { validateObject, ValidatorSchema, ZodError, z } from 'zod-object-validator';
 
 interface CreateUserBody {
   name: string;
@@ -289,11 +342,11 @@ const schema: ValidatorSchema<CreateUserBody> = {
 
 // In your handler:
 try {
-  const body = validate<CreateUserBody>(req.body, schema);
+  const body = validateObject<CreateUserBody>(req.body, schema);
   // body is fully typed and validated
 } catch (error) {
-  if (error instanceof ZodObjectValidationError) {
-    res.status(400).json({ errors: error.hints });
+  if (error instanceof ZodError) {
+    res.status(400).json({ errors: error.errors });
   }
 }
 ```
@@ -349,6 +402,10 @@ const adminSchema: ValidatorSchema<AdminUser> = {
 };
 ```
 
+## Contributing
+
+Contributions are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md) for guidelines.
+
 ## License
 
-MIT
+MIT © Jay Kim <jay.bjkim0109@gmail.com>

@@ -37,8 +37,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": ""
+    "url": "git+https://github.com/jay-bjkim0109/zod-object-validator.git"
   },
+  "bugs": {
+    "url": "https://github.com/jay-bjkim0109/zod-object-validator/issues"
+  },
+  "homepage": "https://github.com/jay-bjkim0109/zod-object-validator#readme",
   "peerDependencies": {
     "zod": "^3.0.0"
   },
